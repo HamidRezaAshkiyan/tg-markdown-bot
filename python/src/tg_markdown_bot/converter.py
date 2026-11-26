@@ -4,6 +4,20 @@ import html
 import re
 
 TELEGRAM_MAX_LENGTH = 4096
+TELEGRAM_RICH_MAX_LENGTH = 32768
+
+_RTL_CHAR_RE = re.compile(r"[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+_LTR_CHAR_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF]")
+
+
+def is_rtl_text(text: str) -> bool:
+    """Return True if the first strong directional character is RTL (Persian/Arabic/Hebrew)."""
+    for ch in text:
+        if _RTL_CHAR_RE.match(ch):
+            return True
+        if _LTR_CHAR_RE.match(ch):
+            return False
+    return False
 
 _CALLOUT_ICONS: dict[str, str] = {
     "note": "ℹ️",
@@ -471,3 +485,60 @@ def _split_oversized_block(raw_block: str, max_length: int) -> list[str]:
     if acc:
         slices.append(markdown_to_telegram_html("\n".join(acc)))
     return slices
+
+
+def split_rich_markdown_chunks(
+    md: str,
+    max_length: int = TELEGRAM_RICH_MAX_LENGTH,
+) -> list[str]:
+    """Split raw Markdown into chunks <= max_length (32,768 for Telegram Rich Messages)."""
+    normalized = md.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        return []
+    if len(normalized) <= max_length:
+        return [normalized]
+
+    raw_blocks = _split_raw_blocks(normalized)
+    chunks: list[str] = []
+    current = ""
+
+    for block in raw_blocks:
+        candidate = f"{current}\n\n{block}" if current else block
+        if len(candidate) <= max_length:
+            current = candidate
+            continue
+
+        if current:
+            chunks.append(current)
+            current = ""
+
+        if len(block) <= max_length:
+            current = block
+        else:
+            fence_match = re.match(
+                r"^\s*(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)\s*\n([\s\S]*?)\n\s*(?:`{3,}|~{3,})\s*$",
+                block,
+            )
+            if fence_match:
+                fence, lang, body = fence_match.group(1), fence_match.group(2), fence_match.group(3)
+                header = f"{fence}{lang}\n"
+                footer = f"\n{fence}"
+                acc: list[str] = []
+                for line in body.split("\n"):
+                    candidate_fence = header + "\n".join([*acc, line]) + footer
+                    if len(candidate_fence) <= max_length:
+                        acc.append(line)
+                    else:
+                        if acc:
+                            chunks.append(header + "\n".join(acc) + footer)
+                        acc = [line]
+                if acc:
+                    chunks.append(header + "\n".join(acc) + footer)
+            else:
+                for start in range(0, len(block), max_length):
+                    chunks.append(block[start : start + max_length])
+
+    if current:
+        chunks.append(current)
+
+    return chunks

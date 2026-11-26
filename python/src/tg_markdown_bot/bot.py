@@ -25,9 +25,12 @@ from telegram.ext import (
 
 from .config import Config
 from .converter import (
+    TELEGRAM_RICH_MAX_LENGTH,
+    is_rtl_text,
     looks_like_markdown,
     markdown_to_telegram_html,
     split_markdown_to_html_chunks,
+    split_rich_markdown_chunks,
     strip_md_prefix,
 )
 
@@ -74,8 +77,30 @@ def _build_channel_keyboard(channels: tuple[str, ...]) -> InlineKeyboardMarkup |
     return InlineKeyboardMarkup(buttons)
 
 
+async def _send_rich_message_api(
+    bot,
+    chat_id: int | str,
+    markdown: str,
+    reply_to_message_id: int | None = None,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    payload: dict[str, object] = {
+        "chat_id": chat_id,
+        "rich_message": {
+            "markdown": markdown,
+            "is_rtl": is_rtl_text(markdown),
+        },
+    }
+    if reply_to_message_id is not None:
+        payload["reply_parameters"] = {"message_id": reply_to_message_id}
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup.to_dict()
+    await bot.do_api_request("sendRichMessage", api_kwargs=payload)
+
+
 async def _send_styled_chunks(
     update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
     raw_markdown: str,
     reply_markup: InlineKeyboardMarkup | None = None,
 ) -> None:
@@ -83,19 +108,29 @@ async def _send_styled_chunks(
     if not message:
         return
 
-    chunks = split_markdown_to_html_chunks(raw_markdown)
-    if not chunks:
+    rich_chunks = split_rich_markdown_chunks(raw_markdown)
+    if not rich_chunks:
         await message.reply_text("Nothing to format.")
         return
 
-    for idx, chunk in enumerate(chunks):
-        # Attach channel-publish buttons to each chunk so multi-part messages can be posted too
-        await message.reply_text(
-            chunk,
-            parse_mode=ParseMode.HTML,
-            reply_markup=reply_markup,
-            link_preview_options=LinkPreviewOptions(is_disabled=True),
-        )
+    for chunk in rich_chunks:
+        try:
+            await _send_rich_message_api(
+                context.bot,
+                chat_id=message.chat_id,
+                markdown=chunk,
+                reply_to_message_id=message.message_id,
+                reply_markup=reply_markup,
+            )
+        except TelegramError as exc:
+            logger.warning("sendRichMessage failed, falling back to HTML: %s", exc)
+            for html_chunk in split_markdown_to_html_chunks(chunk):
+                await message.reply_text(
+                    html_chunk,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=reply_markup,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
 
 
 def create_application(config: Config) -> Application:
@@ -105,23 +140,13 @@ def create_application(config: Config) -> Application:
         if update.effective_chat and update.effective_chat.type == ChatType.PRIVATE:
             if not config.is_user_allowed(update.effective_user.id if update.effective_user else None):
                 return
-        if update.effective_message:
-            await update.effective_message.reply_text(
-                markdown_to_telegram_html(WELCOME_MD),
-                parse_mode=ParseMode.HTML,
-                link_preview_options=LinkPreviewOptions(is_disabled=True),
-            )
+        await _send_styled_chunks(update, context, WELCOME_MD)
 
     async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if update.effective_chat and update.effective_chat.type == ChatType.PRIVATE:
             if not config.is_user_allowed(update.effective_user.id if update.effective_user else None):
                 return
-        if update.effective_message:
-            await update.effective_message.reply_text(
-                markdown_to_telegram_html(HELP_MD),
-                parse_mode=ParseMode.HTML,
-                link_preview_options=LinkPreviewOptions(is_disabled=True),
-            )
+        await _send_styled_chunks(update, context, HELP_MD)
 
     async def cmd_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not update.effective_message or not update.effective_chat:
@@ -178,7 +203,7 @@ def create_application(config: Config) -> Application:
             return
 
         keyboard = _build_channel_keyboard(config.target_channels) if chat.type == ChatType.PRIVATE else None
-        await _send_styled_chunks(update, body, reply_markup=keyboard)
+        await _send_styled_chunks(update, context, body, reply_markup=keyboard)
 
     async def handle_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
@@ -188,7 +213,7 @@ def create_application(config: Config) -> Application:
             return
 
         keyboard = _build_channel_keyboard(config.target_channels)
-        await _send_styled_chunks(update, message.text, reply_markup=keyboard)
+        await _send_styled_chunks(update, context, message.text, reply_markup=keyboard)
 
     async def handle_private_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Render uploaded .md or .txt files in personal DM."""
@@ -213,7 +238,7 @@ def create_application(config: Config) -> Application:
         text = data.decode("utf-8", errors="replace")
 
         keyboard = _build_channel_keyboard(config.target_channels)
-        await _send_styled_chunks(update, text, reply_markup=keyboard)
+        await _send_styled_chunks(update, context, text, reply_markup=keyboard)
 
     async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Auto-format channel posts in-place when the bot is a channel admin."""
@@ -234,25 +259,39 @@ def create_application(config: Config) -> Application:
                 return
             _, body = strip_md_prefix(raw_text)
 
-        rendered = markdown_to_telegram_html(body)
-        if not rendered or rendered == raw_text:
-            return
-
-        if len(rendered) > 4096:
-            logger.warning("Channel post %s exceeds 4096 chars after formatting; skipping.", post.message_id)
+        trimmed = body.strip()
+        if not trimmed or len(trimmed) > TELEGRAM_RICH_MAX_LENGTH:
             return
 
         try:
-            await context.bot.edit_message_text(
-                chat_id=post.chat_id,
-                message_id=post.message_id,
-                text=rendered,
-                parse_mode=ParseMode.HTML,
-                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            await context.bot.do_api_request(
+                "editMessageText",
+                api_kwargs={
+                    "chat_id": post.chat_id,
+                    "message_id": post.message_id,
+                    "rich_message": {
+                        "markdown": trimmed,
+                        "is_rtl": is_rtl_text(trimmed),
+                    },
+                },
             )
         except BadRequest as exc:
-            if "message is not modified" not in str(exc).lower():
-                logger.warning("Failed to edit channel post %s: %s", post.message_id, exc)
+            if "message is not modified" in str(exc).lower():
+                return
+            logger.warning("Rich editMessageText failed, trying HTML fallback: %s", exc)
+            rendered = markdown_to_telegram_html(trimmed)
+            if not rendered or rendered == raw_text or len(rendered) > 4096:
+                return
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=post.chat_id,
+                    message_id=post.message_id,
+                    text=rendered,
+                    parse_mode=ParseMode.HTML,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
+            except TelegramError as fallback_exc:
+                logger.error("Telegram error editing channel post %s: %s", post.message_id, fallback_exc)
         except TelegramError as exc:
             logger.error("Telegram error editing channel post %s: %s", post.message_id, exc)
 

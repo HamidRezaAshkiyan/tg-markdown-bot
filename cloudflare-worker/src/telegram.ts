@@ -55,6 +55,13 @@ export interface TelegramUpdate {
   inline_query?: TelegramInlineQuery;
 }
 
+export interface InputRichMessage {
+  markdown?: string;
+  html?: string;
+  is_rtl?: boolean;
+  skip_entity_detection?: boolean;
+}
+
 interface TelegramApiResponse<T = unknown> {
   ok: boolean;
   result?: T;
@@ -105,6 +112,24 @@ export class TelegramClient {
     });
   }
 
+  async sendRichMessage(
+    chatId: number | string,
+    richMessage: InputRichMessage,
+    options: {
+      replyToMessageId?: number;
+      replyMarkup?: InlineKeyboardMarkup;
+    } = {},
+  ): Promise<TelegramMessage> {
+    return this.call<TelegramMessage>("sendRichMessage", {
+      chat_id: chatId,
+      rich_message: richMessage,
+      reply_parameters: options.replyToMessageId
+        ? { message_id: options.replyToMessageId }
+        : undefined,
+      reply_markup: options.replyMarkup,
+    });
+  }
+
   async editMessageText(
     chatId: number | string,
     messageId: number,
@@ -117,6 +142,18 @@ export class TelegramClient {
       text,
       parse_mode: options.parseMode,
       link_preview_options: options.disableLinkPreview ? { is_disabled: true } : undefined,
+    });
+  }
+
+  async editMessageRichContent(
+    chatId: number | string,
+    messageId: number,
+    richMessage: InputRichMessage,
+  ): Promise<void> {
+    await this.call("editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      rich_message: richMessage,
     });
   }
 

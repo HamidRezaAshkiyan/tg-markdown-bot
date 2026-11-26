@@ -1,8 +1,11 @@
 import {
+  isRtlText,
   looksLikeMarkdown,
   markdownToTelegramHtml,
   splitMarkdownToHtmlChunks,
+  splitRichMarkdownChunks,
   stripMdPrefix,
+  TELEGRAM_RICH_MAX_LENGTH,
 } from "./converter";
 import {
   InlineKeyboardMarkup,
@@ -23,9 +26,9 @@ export interface BotConfig {
   channelAutoFormat: ChannelAutoFormatMode;
 }
 
-const WELCOME_MD = `# ✨ Markdown Formatter Bot
+const WELCOME_MD = `# ✨ Telegram Rich Markdown Bot
 
-Send me any **standard Markdown** (GitHub or Obsidian style) and I'll reply with a cleanly styled Telegram message.
+Send me any **GitHub Flavored Markdown** and I'll render it using Telegram's native **Rich Messages** (real headings, tables, checklists, math formulas, collapsible sections, and up to 32,768 characters).
 
 ### How to use
 - **Personal DM:** Paste Markdown or upload a \`.md\` file
@@ -33,23 +36,25 @@ Send me any **standard Markdown** (GitHub or Obsidian style) and I'll reply with
 - **Channels:** Add me as an admin (with *Edit messages* permission) and start a post with \`#md\`, or publish directly from DM using \`TARGET_CHANNELS\`
 - **Anywhere (Inline):** Type \`@YourBotName **hello**\` in any chat
 
-Send \`/help\` for the full formatting cheat sheet, or \`/id\` to see your user/chat ID.`;
+Send \`/help\` for the full Rich Markdown cheat sheet, or \`/id\` to see your user/chat ID.`;
 
-const HELP_MD = `# 📖 Supported Markdown Cheat Sheet
+const HELP_MD = `# 📖 Telegram Rich Markdown Cheat Sheet
 
-- \`# Heading 1\` → **++Heading 1++**
-- \`## Heading 2\` → **Heading 2**
-- \`### Heading 3\` → ***Heading 3***
-- \`**bold**\` / \`*italic*\` / \`***bold italic***\`
-- \`~~strikethrough~~\` / \`++underline++\` / \`||spoiler||\`
-- \`\\\`inline code\\\`\` and fenced \` \`\`\`lang \` code blocks
-- \`[Link](https://telegram.org)\`
-- \`- bullet\` and \`1. numbered\` lists
-- \`- [x] done\` and \`- [ ] todo\` checklists
-- \`> Blockquotes\` and \`>! Expandable quotes\`
-- Obsidian callouts: \`> [!tip] Title\` or \`> [!warning]- Collapsible\`
-- GFM Tables (\`| Col A | Col B |\`) rendered in monospace
-- \`---\` horizontal divider`;
+| Syntax | Result |
+| :--- | :--- |
+| \`#\` .. \`######\` | Native Headings (H1–H6) |
+| \`**bold**\` / \`*italic*\` | **bold** / *italic* |
+| \`~~strike~~\` / \`==mark==\` | ~~strike~~ / ==mark== |
+| \`\\|\\|spoiler\\|\\|\` | ||spoiler|| |
+| \`\\\`code\\\`\` / \`\\\`\\\`\\\`lang\` | Inline & fenced code |
+| \`$x^2 + y^2$\` / \`$$E=mc^2$$\` | Native LaTeX math |
+| \`- [x] Done\` / \`- [ ] Todo\` | Native checklists |
+| \`> Quote\` | Native blockquotes |
+| \`<details><summary>...</summary>...</details>\` | Collapsible blocks |
+| \`[^1]\` + \`[^1]: Note\` | Native footnotes |
+| \`---\` | Native divider |
+
+> Persian/Arabic RTL text is detected automatically (\`is_rtl: true\`).`;
 
 function isUserAllowed(config: BotConfig, userId?: number): boolean {
   if (config.allowedUserIds.size === 0) return true;
@@ -77,19 +82,31 @@ async function sendStyledChunks(
   rawMarkdown: string,
   replyMarkup?: InlineKeyboardMarkup,
 ): Promise<void> {
-  const chunks = splitMarkdownToHtmlChunks(rawMarkdown);
-  if (chunks.length === 0) {
+  const richChunks = splitRichMarkdownChunks(rawMarkdown);
+  if (richChunks.length === 0) {
     await tg.sendMessage(chatId, "Nothing to format.", { replyToMessageId });
     return;
   }
 
-  for (const chunk of chunks) {
-    await tg.sendMessage(chatId, chunk, {
-      parseMode: "HTML",
-      replyToMessageId,
-      replyMarkup,
-      disableLinkPreview: true,
-    });
+  for (const chunk of richChunks) {
+    try {
+      await tg.sendRichMessage(
+        chatId,
+        { markdown: chunk, is_rtl: isRtlText(chunk) },
+        { replyToMessageId, replyMarkup },
+      );
+    } catch (err) {
+      console.warn("sendRichMessage failed, falling back to HTML:", err);
+      const htmlChunks = splitMarkdownToHtmlChunks(chunk);
+      for (const htmlChunk of htmlChunks) {
+        await tg.sendMessage(chatId, htmlChunk, {
+          parseMode: "HTML",
+          replyToMessageId,
+          replyMarkup,
+          disableLinkPreview: true,
+        });
+      }
+    }
   }
 }
 
@@ -105,11 +122,7 @@ async function handleMessage(
   if (cmd === "start" || cmd === "help") {
     if (isPrivate && !isUserAllowed(config, msg.from?.id)) return;
     const md = cmd === "start" ? WELCOME_MD : HELP_MD;
-    await tg.sendMessage(msg.chat.id, markdownToTelegramHtml(md), {
-      parseMode: "HTML",
-      replyToMessageId: msg.message_id,
-      disableLinkPreview: true,
-    });
+    await sendStyledChunks(tg, msg.chat.id, msg.message_id, md);
     return;
   }
 
@@ -209,18 +222,27 @@ async function handleChannelPost(
     body = stripMdPrefix(rawText).body;
   }
 
-  const rendered = markdownToTelegramHtml(body);
-  if (!rendered || rendered === rawText || rendered.length > 4096) return;
+  const trimmed = body.trim();
+  if (!trimmed || trimmed.length > TELEGRAM_RICH_MAX_LENGTH) return;
 
   try {
-    await tg.editMessageText(post.chat.id, post.message_id, rendered, {
-      parseMode: "HTML",
-      disableLinkPreview: true,
+    await tg.editMessageRichContent(post.chat.id, post.message_id, {
+      markdown: trimmed,
+      is_rtl: isRtlText(trimmed),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.toLowerCase().includes("message is not modified")) {
-      console.error("Failed to edit channel post:", msg);
+    if (msg.toLowerCase().includes("message is not modified")) return;
+    console.warn("editMessageRichContent failed, trying HTML fallback:", msg);
+    const rendered = markdownToTelegramHtml(trimmed);
+    if (!rendered || rendered === rawText || rendered.length > 4096) return;
+    try {
+      await tg.editMessageText(post.chat.id, post.message_id, rendered, {
+        parseMode: "HTML",
+        disableLinkPreview: true,
+      });
+    } catch (fallbackErr) {
+      console.error("Failed to edit channel post:", fallbackErr);
     }
   }
 }
@@ -286,11 +308,10 @@ async function handleInlineQuery(
   const queryText = inlineQuery.query.trim();
   if (!queryText) return;
 
-  let rendered = markdownToTelegramHtml(queryText);
-  if (!rendered) return;
-  if (rendered.length > 4096) {
-    rendered = `${rendered.slice(0, 4093)}...`;
-  }
+  const markdown =
+    queryText.length > TELEGRAM_RICH_MAX_LENGTH
+      ? `${queryText.slice(0, TELEGRAM_RICH_MAX_LENGTH - 3)}...`
+      : queryText;
 
   const resultId = (await sha256Hex(queryText)).slice(0, 32);
   const preview = queryText.replace(/\n/g, " ").slice(0, 120);
@@ -299,12 +320,13 @@ async function handleInlineQuery(
     {
       type: "article",
       id: resultId,
-      title: "✨ Send styled Markdown",
+      title: "✨ Send Rich Markdown",
       description: preview,
       input_message_content: {
-        message_text: rendered,
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
+        rich_message: {
+          markdown,
+          is_rtl: isRtlText(markdown),
+        },
       },
     },
   ]);

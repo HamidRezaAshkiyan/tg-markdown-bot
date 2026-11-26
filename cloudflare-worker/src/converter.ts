@@ -1,4 +1,17 @@
 export const TELEGRAM_MAX_LENGTH = 4096;
+export const TELEGRAM_RICH_MAX_LENGTH = 32768;
+
+const RTL_CHAR_RE = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const LTR_CHAR_RE = /[A-Za-z\u00C0-\u024F\u0400-\u04FF]/;
+
+/** Return true if the first strong directional character in the text is RTL (Persian/Arabic/Hebrew). */
+export function isRtlText(text: string): boolean {
+  for (const ch of text) {
+    if (RTL_CHAR_RE.test(ch)) return true;
+    if (LTR_CHAR_RE.test(ch)) return false;
+  }
+  return false;
+}
 
 const CALLOUT_ICONS: Record<string, string> = {
   note: "ℹ️",
@@ -439,6 +452,68 @@ export function splitMarkdownToHtmlChunks(
       current = htmlBlock;
     } else {
       chunks.push(...splitOversizedBlock(rawBlock, maxLength));
+    }
+  }
+
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+/**
+ * Split raw Markdown into chunks <= maxLength (default 32,768 for Telegram Rich Messages),
+ * preserving fenced code blocks and paragraph boundaries.
+ */
+export function splitRichMarkdownChunks(
+  md: string,
+  maxLength: number = TELEGRAM_RICH_MAX_LENGTH,
+): string[] {
+  const normalized = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxLength) return [normalized];
+
+  const rawBlocks = splitRawBlocks(normalized);
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const block of rawBlocks) {
+    const candidate = current ? `${current}\n\n${block}` : block;
+    if (candidate.length <= maxLength) {
+      current = candidate;
+      continue;
+    }
+
+    if (current) {
+      chunks.push(current);
+      current = "";
+    }
+
+    if (block.length <= maxLength) {
+      current = block;
+    } else {
+      // Split an oversized single block by lines (re-wrapping fences if needed)
+      const fenceMatch = block.match(
+        /^\s*(`{3,}|~{3,})\s*([a-zA-Z0-9_+-]*)\s*\n([\s\S]*?)\n\s*(?:`{3,}|~{3,})\s*$/,
+      );
+      if (fenceMatch) {
+        const [, fence, lang, body] = fenceMatch;
+        const header = `${fence}${lang}\n`;
+        const footer = `\n${fence}`;
+        let acc: string[] = [];
+        for (const line of body.split("\n")) {
+          const next = `${header}${[...acc, line].join("\n")}${footer}`;
+          if (next.length <= maxLength) {
+            acc.push(line);
+          } else {
+            if (acc.length > 0) chunks.push(`${header}${acc.join("\n")}${footer}`);
+            acc = [line];
+          }
+        }
+        if (acc.length > 0) chunks.push(`${header}${acc.join("\n")}${footer}`);
+      } else {
+        for (let start = 0; start < block.length; start += maxLength) {
+          chunks.push(block.slice(start, start + maxLength));
+        }
+      }
     }
   }
 
