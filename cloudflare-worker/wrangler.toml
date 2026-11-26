@@ -3,11 +3,11 @@ main = "src/index.ts"
 compatibility_date = "2025-04-01"
 
 [vars]
-# Optional non-secret defaults (override in .dev.vars locally or via `wrangler secret put` / dashboard)
 # Modes: "prefix" (default), "all", or "off"
 CHANNEL_AUTO_FORMAT = "prefix"
-ALLOWED_USER_IDS = ""
-TARGET_CHANNELS = ""
+# Optional non-secret vars (or set via `wrangler secret put` / Cloudflare Dashboard):
+# ALLOWED_USER_IDS = "123456789"
+# TARGET_CHANNELS = "@my_channel,-1001234567890"
 
 # Secrets to set before deploying:
 #   npx wrangler secret put BOT_TOKEN
