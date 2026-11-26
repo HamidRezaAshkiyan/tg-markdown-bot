@@ -1,0 +1,14 @@
+name = "tg-markdown-bot"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[vars]
+# Optional non-secret defaults (override in .dev.vars locally or via `wrangler secret put` / dashboard)
+# Modes: "prefix" (default), "all", or "off"
+CHANNEL_AUTO_FORMAT = "prefix"
+ALLOWED_USER_IDS = ""
+TARGET_CHANNELS = ""
+
+# Secrets to set before deploying:
+#   npx wrangler secret put BOT_TOKEN
+#   npx wrangler secret put WEBHOOK_SECRET
