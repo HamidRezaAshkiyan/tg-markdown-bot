@@ -1,6 +1,6 @@
 # tg-markdown-bot
 
-A Telegram bot that converts **standard Markdown** (GitHub / Obsidian style) into cleanly styled **Telegram HTML** across personal DMs, groups, channels, and inline mode.
+A Telegram bot that renders **GitHub Flavored Markdown** using Telegram's native **[Rich Messages API](https://core.telegram.org/bots/api#rich-message-formatting-options)** (`sendRichMessage`, with automatic HTML fallback) across personal DMs, groups, channels, and inline mode.
 
 > **New here?** Follow the full step-by-step setup guide in **[SETUP.md](./SETUP.md)** (BotFather, local Python, Cloudflare Workers, Groups, Channels, Inline Mode, and Troubleshooting).
 
@@ -32,16 +32,17 @@ This repository includes **two feature-identical implementations** so you can co
 
 ---
 
-## Supported Markdown Syntax
+## Supported Markdown Syntax (Telegram Rich Messages)
 
-- Headings `#` through `######` (visual hierarchy with bold/underline/italic)
-- `**bold**`, `*italic*`, `_italic_` (`snake_case` safe), `***bold italic***`, `~~strike~~`, `++underline++`, `||spoiler||`
-- `` `inline code` `` and fenced ```` ```lang ```` code blocks (HTML-escaped safely)
-- `[Links](https://...)` and `![Images](https://...)`
-- Bullet lists (`-`, `*`, `+` with nesting), numbered lists (`1.`), checklists (`- [x]`, `- [ ]`)
-- Blockquotes (`>`), expandable blockquotes (`>!`), and **Obsidian callouts** (`> [!tip] Title`, `> [!warning]- Collapsible`)
-- GFM tables rendered as aligned monospace `<pre>` blocks
-- Horizontal rules (`---`) and automatic 4096-character chunk splitting
+- Native headings `#` through `######`
+- `**bold**`, `*italic*`, `_italic_`, `~~strike~~`, `==marked highlight==`, `||spoiler||`
+- `` `inline code` `` and fenced ```` ```lang ```` code blocks
+- Native GFM tables (`| Col A | Col B |`) with alignment, borders, and striping
+- Native bullet lists (`-`, `*`, `+`), numbered lists (`1.`), and checklists (`- [x]`, `- [ ]`)
+- Native blockquotes (`>`), collapsible `<details><summary>...</summary>...</details>` blocks, and footnotes (`[^1]`)
+- Native LaTeX math formulas (`$x^2 + y^2$` and `$$E = mc^2$$`)
+- Native horizontal rules (`---`) and automatic RTL detection (`is_rtl: true`) for Persian/Arabic text
+- Up to **32,768 UTF-8 characters** per message (auto-chunked cleanly above that, with automatic `parse_mode="HTML"` fallback if needed)
 
 ---
 

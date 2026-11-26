@@ -1,7 +1,7 @@
 # AGENTS.md — `tg-markdown-bot`
 
 ## Overview
-Dual-implementation Telegram bot converting standard GitHub/Obsidian Markdown into styled Telegram HTML (`parse_mode="HTML"`). Supports personal DMs (text + `.md` files), group `/md` commands (direct or reply), channel auto-formatting (`prefix`/`all`/`off`), stateless DM-to-channel publishing (`copyMessage`), and inline mode (`@botname <markdown>`).
+Dual-implementation Telegram bot rendering GitHub Flavored Markdown via Telegram's native **Rich Messages API** (`sendRichMessage`, `editMessageText` with `rich_message`, and `InputRichMessageContent`), with automatic RTL detection (`is_rtl`), 32,768-char chunking, and automatic `parse_mode="HTML"` fallback. Supports personal DMs (text + `.md` files), group `/md` commands (direct or reply), channel auto-formatting (`prefix`/`all`/`off`), stateless DM-to-channel publishing (`copyMessage`), and inline mode (`@botname <markdown>`).
 
 ## Repository Layout
 - `python/` — Python 3.11+ polling bot using `python-telegram-bot`
