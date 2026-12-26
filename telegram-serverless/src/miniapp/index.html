@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown Editor</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<h1>✍️ Markdown Editor</h1>
+<div class="toolbar">
+  <button data-tool="h">H2</button>
+  <button data-tool="bold"><b>B</b></button>
+  <button data-tool="italic"><i>I</i></button>
+  <button data-tool="strike"><s>S</s></button>
+  <button data-tool="code">&lt;/&gt;</button>
+  <button data-tool="link">🔗</button>
+  <button data-tool="list">• List</button>
+  <button data-tool="task">☑ Task</button>
+  <button data-tool="quote">❝</button>
+  <button data-tool="spoiler">Spoiler</button>
+</div>
+<textarea id="editor" placeholder="Write Markdown here…" dir="auto"></textarea>
+<div class="meta"><span>Draft saved on this device</span><span id="count"></span></div>
+<div id="preview" class="preview"></div>
+<div class="actions">
+  <button id="send-me" class="primary">✨ Send to me</button>
+  <span id="channels"></span>
+  <button id="download">📄 Download .md</button>
+  <button id="clear">Clear</button>
+</div>
+<div id="status" class="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
