@@ -1,0 +1,87 @@
+# tg-markdown-bot — Telegram Serverless implementation
+
+Third implementation of [tg-markdown-bot](../README.md), running entirely on
+[Telegram Serverless](https://core.telegram.org/bots/serverless): no server,
+no webhook to register, no bot token in code or config.
+
+Feature-identical to the Python and Cloudflare Worker versions:
+
+- **DMs:** send Markdown text or a `.md`/`.markdown`/`.txt` file → Rich Message back,
+  with optional "📢 Post to @channel" publish buttons
+- **Groups:** `/md <markdown>` or reply to a message with `/md`
+- **Channels:** in-channel auto-format (`#md` prefix by default) by editing the post in place
+- **Inline mode:** `@YourBotName **bold**` anywhere
+- Automatic RTL detection, 32,768-char chunking, HTML fallback if Rich Messages fail
+
+## Layout
+
+```
+tgcloud/
+  handlers/
+    message.js         DMs, groups, commands, .md uploads
+    channel_post.js    in-channel auto-format
+    callback_query.js  publish-to-channel buttons
+    inline_query.js    inline mode
+  lib/
+    bot.js             all bot logic (createBot(api, config), unit-tested with a mock)
+    converter.js       Markdown → Telegram HTML fallback converter
+    config.js          ALLOWED_USER_IDS, TARGET_CHANNELS, CHANNEL_AUTO_FORMAT
+  schema.js            no tables — this bot is stateless
+tests/                 node:test suites (converter parity + bot behaviour)
+```
+
+## Configuration
+
+Serverless has no environment variables or secrets store, so settings live in
+`tgcloud/lib/config.js`. Edit, then redeploy:
+
+| Setting | Meaning |
+| :--- | :--- |
+| `ALLOWED_USER_IDS` | Telegram user IDs allowed in DMs/publishing. `[]` = everyone |
+| `TARGET_CHANNELS` | e.g. `["@yourchannel", "-1001234567890"]` for publish buttons |
+| `CHANNEL_AUTO_FORMAT` | `"prefix"` (default), `"all"`, or `"off"` |
+
+## Deploy
+
+1. In [@BotFather](https://t.me/BotFather), open your bot → **Serverless** → turn it on.
+   - ⚠️ A bot can only receive updates in one place. Turning Serverless on for a bot
+     that currently runs on Cloudflare/Python takes over its updates. Use a separate
+     bot if you want to keep the other implementation live.
+   - For inline mode, also run `/setinline` in BotFather.
+2. Get the CLI access token: BotFather → your bot → Serverless → CLI Access.
+3. Deploy:
+
+   ```bash
+   cd telegram-serverless
+   npm create @tgcloud/bot .   # one-time: installs the tgcloud CLI locally
+   npx tgcloud login           # paste the CLI access token
+   npx tgcloud push            # deploy handlers
+   npx tgcloud webhook sync    # make allowed_updates match the handlers
+   ```
+
+4. Send the bot `/start` and some Markdown.
+
+Optional BotFather commands (`/setcommands`):
+
+```text
+start - Welcome & quick guide
+help - Markdown formatting cheat sheet
+md - Format Markdown text (or reply to a message)
+channels - List configured target channels
+id - Show your user ID and current chat ID
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+## Notes / differences from the other implementations
+
+- No `BOT_TOKEN` or `WEBHOOK_SECRET` anywhere: the platform owns the webhook
+  and the SDK's `api` object is already authenticated as your bot.
+- `.md` uploads are fetched with `api.getFileContent(file_id)`; the platform
+  resolves the download, so no file URL or token handling is needed.
+- Inline result IDs use a small local hash instead of SHA-256
+  (`crypto.subtle` is not guaranteed in the Serverless sandbox).

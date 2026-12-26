@@ -1,0 +1,4 @@
+{
+  // Telegram Serverless project config.
+  // No schedules, no Mini App static hosting — handlers only.
+}
