@@ -5,7 +5,7 @@ import {
   markdownToTelegramHtml,
   splitMarkdownToHtmlChunks,
   stripMdPrefix,
-} from "../tgcloud/lib/converter.js";
+} from "../src/lib/converter.ts";
 
 test("headings render with visual hierarchy", () => {
   const md = "# Title\n## Subtitle\n### Section";

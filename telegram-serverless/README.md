@@ -15,25 +15,31 @@ Feature-identical to the Python and Cloudflare Worker versions:
 
 ## Layout
 
+Authored in TypeScript under `src/`; `npm run build` strips types into
+`tgcloud/` because Telegram Serverless deploys only `.js` modules.
+Edit `src/`, never the generated `tgcloud/` output.
+
 ```
-tgcloud/
+src/
   handlers/
-    message.js         DMs, groups, commands, .md uploads
-    channel_post.js    in-channel auto-format
-    callback_query.js  publish-to-channel buttons
-    inline_query.js    inline mode
+    message.ts         DMs, groups, commands, .md uploads
+    channel_post.ts    in-channel auto-format
+    callback_query.ts  publish-to-channel buttons
+    inline_query.ts    inline mode
   lib/
-    bot.js             all bot logic (createBot(api, config), unit-tested with a mock)
-    converter.js       Markdown → Telegram HTML fallback converter
-    config.js          ALLOWED_USER_IDS, TARGET_CHANNELS, CHANNEL_AUTO_FORMAT
-  schema.js            no tables — this bot is stateless
+    bot.ts             all bot logic (createBot(api, config), unit-tested with a mock)
+    converter.ts       Markdown → Telegram HTML fallback converter
+    config.ts          ALLOWED_USER_IDS, TARGET_CHANNELS, CHANNEL_AUTO_FORMAT
+    telegram.ts        Bot API types + the SDK api surface
+  schema.ts            no tables — this bot is stateless
+tgcloud/               generated JS (build output, deployed as-is)
 tests/                 node:test suites (converter parity + bot behaviour)
 ```
 
 ## Configuration
 
 Serverless has no environment variables or secrets store, so settings live in
-`tgcloud/lib/config.js`. Edit, then redeploy:
+`src/lib/config.ts`. Edit, rebuild, then redeploy:
 
 | Setting | Meaning |
 | :--- | :--- |
@@ -53,6 +59,9 @@ Serverless has no environment variables or secrets store, so settings live in
 
    ```bash
    cd telegram-serverless
+   npm install                 # typescript + types (dev only)
+   npm run build               # src/*.ts -> tgcloud/*.js
+   npm run typecheck           # optional but recommended
    npm create @tgcloud/bot .   # one-time: installs the tgcloud CLI locally
    npx tgcloud login           # paste the CLI access token
    npx tgcloud push            # deploy handlers

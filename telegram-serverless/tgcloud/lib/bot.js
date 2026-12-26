@@ -14,6 +14,14 @@ import {
   stripMdPrefix,
   TELEGRAM_RICH_MAX_LENGTH,
 } from "./converter.js";
+                                             
+             
+                       
+              
+                        
+                      
+                  
+                       
 
 const WELCOME_MD = `# ✨ Telegram Rich Markdown Bot
 
@@ -45,13 +53,13 @@ const HELP_MD = `# 📖 Telegram Rich Markdown Cheat Sheet
 
 > Persian/Arabic RTL text is detected automatically (\`is_rtl: true\`).`;
 
-export function createBot(api, config) {
-  function isUserAllowed(userId) {
+export function createBot(api             , config           ) {
+  function isUserAllowed(userId         )          {
     if (config.allowedUserIds.size === 0) return true;
     return userId !== undefined && config.allowedUserIds.has(userId);
   }
 
-  function buildChannelKeyboard(channels) {
+  function buildChannelKeyboard(channels          )                                   {
     if (channels.length === 0) return undefined;
     return {
       inline_keyboard: channels.map((ch, idx) => [
@@ -60,12 +68,17 @@ export function createBot(api, config) {
     };
   }
 
-  function extractCommand(text) {
+  function extractCommand(text        )                {
     const match = text.trimStart().match(/^\/([a-zA-Z0-9_]+)(?:@\w+)?(?:\s|$)/);
     return match ? match[1].toLowerCase() : null;
   }
 
-  async function sendStyledChunks(chatId, replyToMessageId, rawMarkdown, replyMarkup) {
+  async function sendStyledChunks(
+    chatId        ,
+    replyToMessageId        ,
+    rawMarkdown        ,
+    replyMarkup                       ,
+  )                {
     const richChunks = splitRichMarkdownChunks(rawMarkdown);
     if (richChunks.length === 0) {
       await api.sendMessage({
@@ -100,7 +113,7 @@ export function createBot(api, config) {
     }
   }
 
-  async function handleMessage(msg) {
+  async function handleMessage(msg                 )                {
     const isPrivate = msg.chat.type === "private";
     const text = msg.text ?? "";
     const cmd = text ? extractCommand(text) : null;
@@ -200,12 +213,12 @@ export function createBot(api, config) {
     }
   }
 
-  async function handleChannelPost(post) {
+  async function handleChannelPost(post                 )                {
     if (config.channelAutoFormat === "off") return;
     const rawText = post.text;
     if (!rawText) return;
 
-    let body;
+    let body        ;
     if (config.channelAutoFormat === "prefix") {
       const res = stripMdPrefix(rawText);
       if (!res.matched || !res.body.trim()) return;
@@ -244,7 +257,7 @@ export function createBot(api, config) {
     }
   }
 
-  async function handleCallbackQuery(query) {
+  async function handleCallbackQuery(query                       )                {
     if (!query.data || !query.message) return;
 
     if (!isUserAllowed(query.from.id)) {
@@ -308,7 +321,7 @@ export function createBot(api, config) {
 
   // Small stable hash for the inline result id (crypto.subtle is not
   // guaranteed in the Serverless sandbox, and uniqueness is all we need).
-  function hashId(input) {
+  function hashId(input        )         {
     let h1 = 0xdeadbeef;
     let h2 = 0x41c6ce57;
     for (let i = 0; i < input.length; i++) {
@@ -321,7 +334,7 @@ export function createBot(api, config) {
     return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
   }
 
-  async function handleInlineQuery(inlineQuery) {
+  async function handleInlineQuery(inlineQuery                     )                {
     const queryText = inlineQuery.query.trim();
     if (!queryText) return;
 

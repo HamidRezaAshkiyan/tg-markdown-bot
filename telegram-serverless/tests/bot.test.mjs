@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createBot } from "../tgcloud/lib/bot.js";
+import { createBot } from "../src/lib/bot.ts";
 
 function mockApi(overrides = {}) {
   const calls = [];
