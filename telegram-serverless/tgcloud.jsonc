@@ -1,4 +1,5 @@
 {
   // Telegram Serverless project config.
-  // No schedules, no Mini App static hosting — handlers only.
+  // "static" hosts the Mini App editor build output next to the bot.
+  "static": { "source": "dist" }
 }

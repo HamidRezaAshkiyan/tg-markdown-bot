@@ -11,6 +11,9 @@ Feature-identical to the Python and Cloudflare Worker versions:
 - **Groups:** `/md <markdown>` or reply to a message with `/md`
 - **Channels:** in-channel auto-format (`#md` prefix by default) by editing the post in place
 - **Inline mode:** `@YourBotName **bold**` anywhere
+- **Mini App editor:** `/editor` opens a Markdown editor with toolbar, live preview,
+  draft autosave, "Send to me", channel publish buttons, and `.md` download
+- **Get .md file:** every DM preview has a button that sends the source back as `post.md`
 - Automatic RTL detection, 32,768-char chunking, HTML fallback if Rich Messages fail
 
 ## Layout
@@ -31,8 +34,13 @@ src/
     converter.ts       Markdown → Telegram HTML fallback converter
     config.ts          ALLOWED_USER_IDS, TARGET_CHANNELS, CHANNEL_AUTO_FORMAT
     telegram.ts        Bot API types + the SDK api surface
-  schema.ts            no tables — this bot is stateless
+  endpoints/
+    getConfig.ts       Mini App: configured target channels
+    sendMarkdown.ts    Mini App: render + send to DM or a channel
+  miniapp/             editor front-end (app.ts, index.html, styles.css)
+  schema.ts            no tables — this bot is stateless (source cache only)
 tgcloud/               generated JS (build output, deployed as-is)
+dist/                  generated Mini App build (static hosting)
 tests/                 node:test suites (converter parity + bot behaviour)
 ```
 
@@ -46,6 +54,7 @@ Serverless has no environment variables or secrets store, so settings live in
 | `ALLOWED_USER_IDS` | Telegram user IDs allowed in DMs/publishing. `[]` = everyone |
 | `TARGET_CHANNELS` | e.g. `["@yourchannel", "-1001234567890"]` for publish buttons |
 | `CHANNEL_AUTO_FORMAT` | `"prefix"` (default), `"all"`, or `"off"` |
+| `MINI_APP_URL` | `https://app<app_id>.tgcloud.ai/` printed by `tgcloud push`; enables `/editor` |
 
 ## Deploy
 
@@ -76,6 +85,7 @@ Optional BotFather commands (`/setcommands`):
 start - Welcome & quick guide
 help - Markdown formatting cheat sheet
 md - Format Markdown text (or reply to a message)
+editor - Open the Markdown editor Mini App
 channels - List configured target channels
 id - Show your user ID and current chat ID
 ```

@@ -8,6 +8,7 @@
                               
                            
                                            
+                     
  
 
 // Telegram user IDs allowed to use the bot in DMs and publish to channels.
@@ -22,8 +23,13 @@ export const TARGET_CHANNELS           = [];
 // "all" (any post that looks like Markdown), or "off".
 export const CHANNEL_AUTO_FORMAT                        = "prefix";
 
+// Public URL of this bot's Mini App, printed by `npx tgcloud push`
+// (https://app<app_id>.tgcloud.ai/). Empty = /editor button disabled.
+export const MINI_APP_URL = "";
+
 export const config            = {
   allowedUserIds: new Set(ALLOWED_USER_IDS),
   targetChannels: TARGET_CHANNELS,
   channelAutoFormat: CHANNEL_AUTO_FORMAT,
+  miniAppUrl: MINI_APP_URL,
 };

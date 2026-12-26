@@ -23,6 +23,7 @@ const baseConfig = {
   allowedUserIds: new Set(),
   targetChannels: ["@mychannel"],
   channelAutoFormat: "prefix",
+  miniAppUrl: "https://app123.tgcloud.ai/",
 };
 
 test("DM markdown is sent as a rich message with publish button", async () => {
@@ -171,4 +172,43 @@ test("allowlist blocks strangers in DM", async () => {
     text: "**hi**",
   });
   assert.equal(calls.length, 0);
+});
+
+test("DM preview keyboard includes Get .md file, callback sends the source", async () => {
+  const store = new Map();
+  const cache = {
+    get: async (k) => store.get(k) ?? null,
+    set: async (k, v) => void store.set(k, v),
+  };
+  class FakeInputFile {
+    constructor(bytes, filename, options) {
+      this.bytes = bytes; this.filename = filename; this.options = options;
+    }
+  }
+  const { api, calls } = mockApi({ sendRichMessage: () => ({ message_id: 77 }) });
+  const bot = createBot(api, baseConfig, { cache, InputFile: FakeInputFile });
+  await bot.handleMessage({
+    message_id: 1, from: { id: 42 }, chat: { id: 42, type: "private" }, text: "# Hi",
+  });
+  const rows = calls[0].params.reply_markup.inline_keyboard;
+  assert.equal(rows[rows.length - 1][0].callback_data, "file");
+  await bot.handleCallbackQuery({
+    id: "q2", from: { id: 42 }, data: "file",
+    message: { message_id: 77, chat: { id: 42, type: "private" } },
+  });
+  const doc = calls.find((c) => c.method === "sendDocument");
+  assert.equal(doc.params.document.filename, "post.md");
+  assert.equal(new TextDecoder().decode(doc.params.document.bytes), "# Hi");
+});
+
+test("/editor replies with a Mini App button", async () => {
+  const { api, calls } = mockApi();
+  const bot = createBot(api, baseConfig);
+  await bot.handleMessage({
+    message_id: 1, from: { id: 42 }, chat: { id: 42, type: "private" }, text: "/editor",
+  });
+  assert.equal(
+    calls[0].params.reply_markup.inline_keyboard[0][0].web_app.url,
+    "https://app123.tgcloud.ai/",
+  );
 });

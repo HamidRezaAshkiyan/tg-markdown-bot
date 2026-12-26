@@ -58,13 +58,26 @@ export interface InputRichMessage {
   skip_entity_detection?: boolean;
 }
 
+export interface KeyValueStore {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown, options?: { ttl?: number }): Promise<void>;
+}
+
+export type InputFileCtor = new (
+  bytes: Uint8Array,
+  filename: string,
+  options?: { type?: string },
+) => unknown;
+
 export interface TelegramApi {
-  sendMessage(params: Record<string, unknown>): Promise<unknown>;
-  sendRichMessage(params: Record<string, unknown>): Promise<unknown>;
+  sendMessage(params: Record<string, unknown>): Promise<TelegramMessage>;
+  sendRichMessage(params: Record<string, unknown>): Promise<TelegramMessage>;
   editMessageText(params: Record<string, unknown>): Promise<unknown>;
   editMessageReplyMarkup(params: Record<string, unknown>): Promise<unknown>;
   copyMessage(params: Record<string, unknown>): Promise<unknown>;
   answerCallbackQuery(params: Record<string, unknown>): Promise<unknown>;
   answerInlineQuery(params: Record<string, unknown>): Promise<unknown>;
   getFileContent(fileId: string): Promise<Uint8Array>;
+  sendDocument(params: Record<string, unknown>): Promise<unknown>;
+  setChatMenuButton(params: Record<string, unknown>): Promise<unknown>;
 }

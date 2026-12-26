@@ -16,6 +16,8 @@ import {
 } from "./converter.js";
                                              
              
+                
+                
                        
               
                         
@@ -33,7 +35,7 @@ Send me any **GitHub Flavored Markdown** and I'll render it using Telegram's nat
 - **Channels:** Add me as an admin (with *Edit messages* permission) and start a post with \`#md\`, or publish directly from DM
 - **Anywhere (Inline):** Type \`@YourBotName **hello**\` in any chat
 
-Send \`/help\` for the full Rich Markdown cheat sheet, or \`/id\` to see your user/chat ID.`;
+Send \`/editor\` to write in the Mini App editor, \`/help\` for the full Rich Markdown cheat sheet, or \`/id\` to see your user/chat ID.`;
 
 const HELP_MD = `# 📖 Telegram Rich Markdown Cheat Sheet
 
@@ -53,18 +55,25 @@ const HELP_MD = `# 📖 Telegram Rich Markdown Cheat Sheet
 
 > Persian/Arabic RTL text is detected automatically (\`is_rtl: true\`).`;
 
-export function createBot(api             , config           ) {
+                          
+                        
+                            
+ 
+
+export function createBot(api             , config           , deps          = {}) {
   function isUserAllowed(userId         )          {
     if (config.allowedUserIds.size === 0) return true;
     return userId !== undefined && config.allowedUserIds.has(userId);
   }
 
-  function buildChannelKeyboard(channels          )                                   {
-    if (channels.length === 0) return undefined;
+  function buildPreviewKeyboard(channels          )                       {
     return {
-      inline_keyboard: channels.map((ch, idx) => [
-        { text: `📢 Post to ${ch}`, callback_data: `pub:${idx}` },
-      ]),
+      inline_keyboard: [
+        ...channels.map((ch, idx) => [
+          { text: `📢 Post to ${ch}`, callback_data: `pub:${idx}` },
+        ]),
+        [{ text: "📄 Get .md file", callback_data: "file" }],
+      ],
     };
   }
 
@@ -78,7 +87,7 @@ export function createBot(api             , config           ) {
     replyToMessageId        ,
     rawMarkdown        ,
     replyMarkup                       ,
-  )                {
+  )                              {
     const richChunks = splitRichMarkdownChunks(rawMarkdown);
     if (richChunks.length === 0) {
       await api.sendMessage({
@@ -89,23 +98,60 @@ export function createBot(api             , config           ) {
       return;
     }
 
+    let lastMessageId                    ;
     for (const chunk of richChunks) {
       try {
-        await api.sendRichMessage({
+        const sent = await api.sendRichMessage({
           chat_id: chatId,
           rich_message: { markdown: chunk, is_rtl: isRtlText(chunk) },
           reply_parameters: { message_id: replyToMessageId },
           reply_markup: replyMarkup,
         });
+        lastMessageId = sent?.message_id;
       } catch (err) {
         console.warn("sendRichMessage failed, falling back to HTML:", err);
         for (const htmlChunk of splitMarkdownToHtmlChunks(chunk)) {
-          await api.sendMessage({
+          const sent = await api.sendMessage({
             chat_id: chatId,
             text: htmlChunk,
             parse_mode: "HTML",
             reply_parameters: { message_id: replyToMessageId },
             reply_markup: replyMarkup,
+            link_preview_options: { is_disabled: true },
+          });
+          lastMessageId = sent?.message_id;
+        }
+      }
+    }
+    // Remember the source so "Get .md file" can hand it back (cache: 7 days,
+    // 64 KB value cap — longer documents simply skip the file button store).
+    if (deps.cache && lastMessageId && rawMarkdown.length < 60_000) {
+      try {
+        await deps.cache.set(`src:${chatId}:${lastMessageId}`, rawMarkdown, {
+          ttl: 7 * 24 * 3600,
+        });
+      } catch {
+        // best effort only
+      }
+    }
+    return lastMessageId;
+  }
+
+  // Send rendered Markdown to any chat (used by the Mini App endpoint).
+  async function sendMarkdownTo(chatId                 , rawMarkdown        )                {
+    const richChunks = splitRichMarkdownChunks(rawMarkdown);
+    for (const chunk of richChunks) {
+      try {
+        await api.sendRichMessage({
+          chat_id: chatId,
+          rich_message: { markdown: chunk, is_rtl: isRtlText(chunk) },
+        });
+      } catch {
+        for (const htmlChunk of splitMarkdownToHtmlChunks(chunk)) {
+          await api.sendMessage({
+            chat_id: chatId,
+            text: htmlChunk,
+            parse_mode: "HTML",
             link_preview_options: { is_disabled: true },
           });
         }
@@ -121,6 +167,29 @@ export function createBot(api             , config           ) {
     if (cmd === "start" || cmd === "help") {
       if (isPrivate && !isUserAllowed(msg.from?.id)) return;
       await sendStyledChunks(msg.chat.id, msg.message_id, cmd === "start" ? WELCOME_MD : HELP_MD);
+      return;
+    }
+
+    if (cmd === "editor" || cmd === "app") {
+      if (!config.miniAppUrl) {
+        await api.sendMessage({
+          chat_id: msg.chat.id,
+          text: "Mini App URL is not configured yet. Set <code>MINI_APP_URL</code> in <code>src/lib/config.ts</code> and redeploy.",
+          parse_mode: "HTML",
+          reply_parameters: { message_id: msg.message_id },
+        });
+        return;
+      }
+      await api.sendMessage({
+        chat_id: msg.chat.id,
+        text: "✍️ Open the Markdown editor — write, preview, then send it here or post it to a channel.",
+        reply_parameters: { message_id: msg.message_id },
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "✍️ Open Markdown editor", web_app: { url: config.miniAppUrl } }],
+          ],
+        },
+      });
       return;
     }
 
@@ -171,7 +240,7 @@ export function createBot(api             , config           ) {
         });
         return;
       }
-      const keyboard = isPrivate ? buildChannelKeyboard(config.targetChannels) : undefined;
+      const keyboard = isPrivate ? buildPreviewKeyboard(config.targetChannels) : undefined;
       await sendStyledChunks(msg.chat.id, msg.message_id, body, keyboard);
       return;
     }
@@ -202,13 +271,13 @@ export function createBot(api             , config           ) {
       // so no bot token or download URL is needed.
       const bytes = await api.getFileContent(msg.document.file_id);
       const content = new TextDecoder().decode(bytes);
-      const keyboard = buildChannelKeyboard(config.targetChannels);
+      const keyboard = buildPreviewKeyboard(config.targetChannels);
       await sendStyledChunks(msg.chat.id, msg.message_id, content, keyboard);
       return;
     }
 
     if (text && !cmd) {
-      const keyboard = buildChannelKeyboard(config.targetChannels);
+      const keyboard = buildPreviewKeyboard(config.targetChannels);
       await sendStyledChunks(msg.chat.id, msg.message_id, text, keyboard);
     }
   }
@@ -266,6 +335,28 @@ export function createBot(api             , config           ) {
         text: "Not authorized.",
         show_alert: true,
       });
+      return;
+    }
+
+    if (query.data === "file") {
+      const key = `src:${query.message.chat.id}:${query.message.message_id}`;
+      const source = deps.cache ? await deps.cache.get(key) : null;
+      if (typeof source !== "string" || !deps.InputFile) {
+        await api.answerCallbackQuery({
+          callback_query_id: query.id,
+          text: "Source expired — send the Markdown again.",
+          show_alert: true,
+        });
+        return;
+      }
+      await api.sendDocument({
+        chat_id: query.message.chat.id,
+        document: new deps.InputFile(new TextEncoder().encode(source), "post.md", {
+          type: "text/markdown",
+        }),
+        caption: "📄 Your Markdown source",
+      });
+      await api.answerCallbackQuery({ callback_query_id: query.id, text: "Sent as post.md" });
       return;
     }
 
@@ -364,5 +455,5 @@ export function createBot(api             , config           ) {
     });
   }
 
-  return { handleMessage, handleChannelPost, handleCallbackQuery, handleInlineQuery };
+  return { handleMessage, handleChannelPost, handleCallbackQuery, handleInlineQuery, sendMarkdownTo };
 }
